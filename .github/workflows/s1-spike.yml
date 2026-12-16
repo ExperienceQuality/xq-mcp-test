@@ -1,0 +1,74 @@
+name: S1 native spike
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/s1-native]
+
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: linux-x64
+            db: true
+            private_ca: true
+          - os: macos-15
+            arch: macos-arm64
+            db: false
+            private_ca: false
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          distribution: mandrel
+          version: mandrel-25.0.5.1-Final
+          java-version: '25'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build native
+        run: |
+          ./gradlew build -Dquarkus.native.enabled=true -Dquarkus.package.jar.enabled=false --no-daemon
+      - name: Start Postgres
+        if: matrix.db
+        run: |
+          docker run -d --name spike-pg -e POSTGRES_PASSWORD=spike -e POSTGRES_USER=spike -e POSTGRES_DB=spike -p 5432:5432 postgres:18
+          for i in $(seq 1 30); do docker exec spike-pg pg_isready -U spike && break; sleep 2; done
+      - name: Prepare private CA HTTPS
+        if: matrix.private_ca
+        id: pca
+        run: |
+          bash ci/private-ca-https.sh "$RUNNER_TEMP/private-ca" | tee pca.env
+          grep TRUSTSTORE_PATH pca.env >> "$GITHUB_ENV"
+          grep HTTPS_URL pca.env | sed 's/HTTPS_URL=/SPIKE_HTTP_URL=/' >> "$GITHUB_ENV"
+          echo "TRUSTSTORE_PASSWORD=changeit" >> "$GITHUB_ENV"
+      - name: Smoke STDIO tools
+        env:
+          SPIKE_JDBC_URL: ${{ matrix.db && 'jdbc:postgresql://127.0.0.1:5432/spike' || '' }}
+        run: |
+          BIN=$(ls build/*-runner | head -1)
+          echo "BIN=$BIN"
+          file "$BIN" || true
+          ls -lh "$BIN"
+          if [[ -n "${TRUSTSTORE_PATH:-}" ]]; then
+            export QUARKUS_NATIVE_ADDITIONAL_BUILD_ARGS=""
+            # Native binary accepts -D system properties
+            bash ci/spike-stdio.sh "$BIN" \
+              -Djavax.net.ssl.trustStore="$TRUSTSTORE_PATH" \
+              -Djavax.net.ssl.trustStorePassword="${TRUSTSTORE_PASSWORD:-changeit}" \
+              -Djavax.net.ssl.trustStoreType=PKCS12
+          else
+            # public HTTPS (example.com) on macOS
+            SPIKE_HTTP_URL="${SPIKE_HTTP_URL:-https://example.com}" bash ci/spike-stdio.sh "$BIN"
+          fi
+      - name: Upload spike logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s1-spike-${{ matrix.arch }}
+          path: |
+            spike-stdout.jsonl
+            spike-stderr.log
+            pca.env
+          if-no-files-found: warn
