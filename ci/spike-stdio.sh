@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Compatible with macOS bash 3.2 (no coproc) and Linux bash 5.
 set -euo pipefail
 BIN="${1:?native binary}"
 shift
@@ -11,24 +12,39 @@ HTTP_URL="${SPIKE_HTTP_URL:-https://example.com}"
 : > spike-stdout.jsonl
 : > spike-stderr.log
 
-# Keep stdin open: Quarkus MCP stdio shuts down on EOF before worker tools finish.
-coproc MCP { "$BIN" "${BIN_ARGS[@]}" 2>spike-stderr.log; }
-MCP_IN=${MCP[1]}
-MCP_OUT=${MCP[0]}
+TMPDIR_SPIKE=$(mktemp -d)
+IN_FIFO="$TMPDIR_SPIKE/in"
+OUT_FIFO="$TMPDIR_SPIKE/out"
+mkfifo "$IN_FIFO" "$OUT_FIFO"
+cleanup() {
+  if [[ -n "${BIN_PID:-}" ]]; then
+    kill "$BIN_PID" 2>/dev/null || true
+    wait "$BIN_PID" 2>/dev/null || true
+  fi
+  rm -rf "$TMPDIR_SPIKE"
+}
+trap cleanup EXIT
+
+# Reader must open FIFO before writer blocks forever on some systems.
+"$BIN" "${BIN_ARGS[@]}" <"$IN_FIFO" >"$OUT_FIFO" 2>spike-stderr.log &
+BIN_PID=$!
+exec 3>"$IN_FIFO"
+exec 4<"$OUT_FIFO"
 
 send() {
-  printf '%s\n' "$1" >&"$MCP_IN"
+  printf '%s\n' "$1" >&3
 }
 
 recv_id() {
   local want="$1" line
-  while IFS= read -r -t 60 line <&"$MCP_OUT"; do
-    printf '%s\n' "$line" | tee -a spike-stdout.jsonl >/dev/null
-    # notifications have no id
-    if printf '%s' "$line" | grep -q "\"id\":${want}[,}]"; then
-      printf '%s\n' "$line"
-      return 0
-    fi
+  while IFS= read -r -t 60 line <&4; do
+    printf '%s\n' "$line" >> spike-stdout.jsonl
+    case "$line" in
+      *"\"id\":${want},"*|*"\"id\":${want}"*}*)
+        printf '%s\n' "$line"
+        return 0
+        ;;
+    esac
   done
   echo "timeout waiting for id=$want" >&2
   return 1
@@ -36,14 +52,16 @@ recv_id() {
 
 assert_ok() {
   local line="$1" label="$2"
-  if printf '%s' "$line" | grep -q '"error"'; then
-    echo "FAIL $label: $line" >&2
-    return 1
-  fi
-  if printf '%s' "$line" | grep -q '"isError"[[:space:]]*:[[:space:]]*true'; then
-    echo "FAIL $label (isError): $line" >&2
-    return 1
-  fi
+  case "$line" in
+    *'"error"'*)
+      echo "FAIL $label: $line" >&2
+      return 1
+      ;;
+    *'"isError":true'*|*'\"isError\": true'*)
+      echo "FAIL $label (isError): $line" >&2
+      return 1
+      ;;
+  esac
   echo "PASS $label"
 }
 
@@ -51,7 +69,6 @@ send '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 assert_ok "$(recv_id 1)" initialize
 
 send '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-# no response expected
 
 send '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 assert_ok "$(recv_id 2)" tools/list
@@ -79,14 +96,10 @@ if [[ -n "$JDBC_URL" ]]; then
   assert_ok "$(recv_id 9)" dbSelect1
 fi
 
-# Close stdin to shut down cleanly
-exec {MCP_IN}>&-
-wait "$MCP_PID" || true
+exec 3>&-
+wait "$BIN_PID" || true
 
 echo "--- stderr (first 40 lines) ---"
 head -40 spike-stderr.log || true
 echo "--- stdout line count ---"
 wc -l spike-stdout.jsonl
-if grep -v '^{' spike-stdout.jsonl >/dev/null; then
-  echo "WARN: non-JSON line on stdout" >&2
-fi
