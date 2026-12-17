@@ -77,12 +77,12 @@ jobs:
           file "$BIN" || true
           ls -lh "$BIN"
           if [[ -n "${TRUSTSTORE_PATH:-}" ]]; then
-            bash ci/spike-stdio.sh "$BIN" \
+            python3 ci/spike-stdio.py "$BIN" \
               -Djavax.net.ssl.trustStore="$TRUSTSTORE_PATH" \
               -Djavax.net.ssl.trustStorePassword="${TRUSTSTORE_PASSWORD:-changeit}" \
               -Djavax.net.ssl.trustStoreType=PKCS12
           else
-            SPIKE_HTTP_URL="${SPIKE_HTTP_URL:-https://example.com}" bash ci/spike-stdio.sh "$BIN"
+            SPIKE_HTTP_URL="${SPIKE_HTTP_URL:-https://example.com}" python3 ci/spike-stdio.py "$BIN"
           fi
 
       - name: Upload spike logs
