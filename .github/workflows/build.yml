@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # hub-stage: build
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15] # x64 and arm64; Linux pinned so the binary runs on older glibc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mandrel (Linux)
+        if: runner.os == 'Linux'
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          distribution: mandrel
+          version: mandrel-25.0.5.1-Final
+          java-version: "25"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # setup-graalvm@v1.6.11 requests mandrel-*-darwin-aarch64; Mandrel ships macos-aarch64.
+      - name: Setup Mandrel (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euxo pipefail
+          curl -fsSL -o mandrel.tgz \
+            https://github.com/graalvm/mandrel/releases/download/mandrel-25.0.5.1-Final/mandrel-java25-macos-aarch64-25.0.5.1-Final.tar.gz
+          mkdir -p "$HOME/mandrel"
+          tar -xzf mandrel.tgz -C "$HOME/mandrel"
+          HOME_DIR=$(find "$HOME/mandrel" -type d -path '*/Contents/Home' | head -1)
+          test -n "$HOME_DIR"
+          xattr -cr "$HOME/mandrel" || true
+          echo "JAVA_HOME=$HOME_DIR" >> "$GITHUB_ENV"
+          echo "GRAALVM_HOME=$HOME_DIR" >> "$GITHUB_ENV"
+          echo "$HOME_DIR/bin" >> "$GITHUB_PATH"
+          "$HOME_DIR/bin/java" -version
+          "$HOME_DIR/bin/native-image" --version
+
+      - name: Build the native binary
+        run: ./gradlew build -x test -Dquarkus.native.enabled=true -Dquarkus.package.jar.enabled=false
+
+      - name: Smoke test the native binary over STDIO
+        run: bash ci/smoke-stdio.sh build/xq-mcp-test-0.1.0-SNAPSHOT-runner

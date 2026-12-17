@@ -1,0 +1,14 @@
+[versions]
+quarkus-mcp = "2.1.1"
+assertj = "3.27.7"
+
+[libraries]
+# No version = managed by the Quarkus 3.40.2 platform BOM.
+quarkus-mcp-server-stdio = { module = "io.quarkiverse.mcp:quarkus-mcp-server-stdio", version.ref = "quarkus-mcp" }
+quarkus-config-yaml = { module = "io.quarkus:quarkus-config-yaml" }
+quarkus-jackson = { module = "io.quarkus:quarkus-jackson" }
+quarkus-smallrye-jwt-build = { module = "io.quarkus:quarkus-smallrye-jwt-build" }
+quarkus-jdbc-postgresql = { module = "io.quarkus:quarkus-jdbc-postgresql" }
+quarkus-junit5 = { module = "io.quarkus:quarkus-junit5" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }

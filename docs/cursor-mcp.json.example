@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "xq-mcp-test": {
+      "command": "/absolute/path/to/xq-mcp-test/build/xq-mcp-test-0.1.0-SNAPSHOT-runner",
+      "args": []
+    }
+  }
+}
