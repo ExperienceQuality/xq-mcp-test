@@ -33,10 +33,13 @@ def recv_id(want, timeout=30.0):
         line = proc.stdout.readline()
         if not line:
             raise SystemExit("EOF waiting for id=%s" % want)
+        line = line.rstrip("\n")
+        if not line:
+            continue
         try:
             msg = json.loads(line)
         except ValueError:
-            continue
+            raise SystemExit("non-JSON on stdout: %r" % line)
         if msg.get("id") == want:
             return msg
     raise SystemExit("timeout waiting for id=%s" % want)

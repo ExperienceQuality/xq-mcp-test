@@ -47,7 +47,10 @@ See `docs/cursor-mcp.json.example`. Point `command` at the absolute path of the 
 
 ## CI
 
-- [Build](../../actions/workflows/build.yml) — native binary + smoke on `ubuntu-24.04` and `macos-15`
-- [Test](../../actions/workflows/test.yml) — JVM tests + jar smoke (`-PskipDbTests` on macOS)
+[![Build](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/build.yml/badge.svg)](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/build.yml)
+[![Test](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/test.yml/badge.svg)](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/test.yml)
+
+- [Build](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/build.yml) — native binary + smoke on `ubuntu-24.04` and `macos-15`
+- [Test](https://github.com/ExperienceQuality/xq-mcp-test/actions/workflows/test.yml) — JVM tests + jar smoke (`-PskipDbTests` on macOS)
 
 Native binaries are unsigned; macOS Gatekeeper behaviour is checked in a later story.
